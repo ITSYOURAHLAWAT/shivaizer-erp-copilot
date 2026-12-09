@@ -25,6 +25,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Wait for MySQL 8.0 readiness
+        run: |
+          for i in $(seq 1 30); do
+            if docker run --rm --network host -e MYSQL_PWD=rootpassword mysql:8.0 mysqladmin ping -h127.0.0.1 -uroot --silent; then
+              echo "MySQL is ready"
+              exit 0
+            fi
+            echo "Waiting for MySQL ($i/30)..."
+            sleep 2
+          done
+          echo "MySQL did not become ready in time"
+          exit 1
+
+      - name: Load schema.sql and seed_data.sql into MySQL 8.0
+        run: |
+          docker run --rm --network host -v "$PWD":/sql -e MYSQL_PWD=rootpassword mysql:8.0 sh -c 'mysql -h127.0.0.1 -uroot < /sql/schema.sql && mysql -h127.0.0.1 -uroot < /sql/seed_data.sql'
+
       - name: Set up Python 3.10
         uses: actions/setup-python@v5
         with:
@@ -32,12 +49,6 @@ jobs:
 
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
-
-      - name: Load schema.sql and seed_data.sql into MySQL 8.0
-        run: |
-          sudo apt-get update && sudo apt-get install -y mysql-client
-          mysql -h 127.0.0.1 -P 3306 -u root -prootpassword < schema.sql
-          mysql -h 127.0.0.1 -P 3306 -u root -prootpassword < seed_data.sql
 
       - name: Run pytest with DB_ENGINE=mysql
         working-directory: backend
@@ -50,7 +61,13 @@ jobs:
           READONLY_DB_PASSWORD: readonly_pass_123
           JWT_SECRET: ci-mysql-test-secret-key-at-least-32-chars!
           LLM_PROVIDER: mock
-        run: pytest -v
+        run: |
+          set -o pipefail
+          pytest -v -rs | tee /tmp/pytest.log
+          if grep -qE "===+ .*[0-9]+ skipped" /tmp/pytest.log; then
+            echo "ERROR: Skipped tests are not permitted in test-mysql"
+            exit 1
+          fi
 
   test-sqlite:
     runs-on: ubuntu-latest
