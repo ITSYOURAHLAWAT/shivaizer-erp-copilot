@@ -90,7 +90,11 @@ A single central matrix in `backend/app/rbac.py` (`ROLE_PERMISSIONS`) governs bo
 - **Development Note**: This prototype was developed with AI assistance.
 
 ### Known Limitations
+- **Single-step LLM planning**: The LLM planner never receives DB rows (so poisoned DB data cannot steer planning or tool selection).
+- **Regex guardrails are secondary**: Input/output regex guardrails are a secondary defense-in-depth layer only; primary enforcement relies on JWT isolation, RBAC, parameterized tools, AST validation, and per-tenant DB permissions.
+- **Stateless JWT role & revocation**: Roles come from the JWT (`exp` 60 min) with no server-side revocation blocklist, so role changes or revocations apply only after token expiry.
 - **No login rate limiting**: `/auth/login` does not throttle brute-force attempts or lock accounts after repeated failures.
-- **No token revocation**: Issued JWTs remain valid until `exp` (60 minutes by default); there is no server-side logout/blocklist store.
+- **Control DB uses `root`**: `control_db_conn` connects as `root` in this prototype; tenant connections (`tenant_db_conn`) never use `root`.
+- **Shared demo password for read-only users**: `erp_ro_acme` and `erp_ro_globex` provide DB-level cross-tenant isolation for AI queries, though both share one demo `READONLY_DB_PASSWORD` in this prototype.
+- **Single-`SELECT` analytics only**: The SQL AST validator permits single-statement read-only `SELECT` analytics only (no CTEs, subqueries, `UNION`, or writes).
 - **SQLite is fallback only**: `DB_ENGINE=sqlite` is strictly for local evaluation and CI fallback; production deployments must use MySQL 8.0.
-- **Shared read-only DB user**: All tenants currently share one `erp_readonly` MySQL user scoped to `tenant_acme.*` and `tenant_globex.*` rather than distinct per-tenant DB users (`erp_readonly_acme`, `erp_readonly_globex`).
