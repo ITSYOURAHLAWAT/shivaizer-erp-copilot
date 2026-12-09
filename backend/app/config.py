@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -7,8 +8,7 @@ class Settings(BaseSettings):
     mysql_host: str = "127.0.0.1"
     mysql_port: int = 3306
     mysql_root_password: str = "rootpassword"
-    jwt_secret: str = "dev-super-secret-change-in-production-32bytes"
-    jwt_algorithm: str = "HS256"
+    jwt_secret: str
     jwt_expire_minutes: int = 60
     readonly_db_user: str = "erp_readonly"
     readonly_db_password: str = "readonly_pass_123"
@@ -21,6 +21,13 @@ class Settings(BaseSettings):
         "acme": "tenant_acme",
         "globex": "tenant_globex",
     }
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def validate_jwt_secret(cls, v: str) -> str:
+        if not v or len(v.strip()) < 32:
+            raise ValueError("JWT_SECRET must be set to a strong secret (min 32 chars)")
+        return v
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

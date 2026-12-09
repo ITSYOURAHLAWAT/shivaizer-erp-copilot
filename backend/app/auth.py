@@ -12,6 +12,8 @@ from app.db import control_db_conn
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 security = HTTPBearer(auto_error=False)
+# security: hardcode HS256 so algorithm cannot be downgraded or overridden via env
+JWT_ALGORITHM = "HS256"
 
 
 class CurrentUser(BaseModel):
@@ -49,7 +51,7 @@ def create_access_token(
         "iat": now,
         "exp": expire,
     }
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return jwt.encode(payload, settings.jwt_secret, algorithm=JWT_ALGORITHM)
 
 
 def get_current_user(
@@ -65,7 +67,7 @@ def get_current_user(
         payload = jwt.decode(
             credentials.credentials,
             settings.jwt_secret,
-            algorithms=[settings.jwt_algorithm],
+            algorithms=[JWT_ALGORITHM],
             options={"require": ["sub", "tenant_id", "role", "exp"]},
         )
     except jwt.ExpiredSignatureError:

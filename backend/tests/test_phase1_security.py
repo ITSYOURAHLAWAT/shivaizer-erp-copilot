@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi.testclient import TestClient
 
+from app.auth import JWT_ALGORITHM
 from app.config import settings
 from app.main import app
 
@@ -56,7 +57,7 @@ def test_missing_tampered_and_expired_jwt_rejected():
         "exp": datetime.now(timezone.utc) - timedelta(minutes=5),
     }
     expired_token = jwt.encode(
-        expired_payload, settings.jwt_secret, algorithm=settings.jwt_algorithm
+        expired_payload, settings.jwt_secret, algorithm=JWT_ALGORITHM
     )
     assert client.get("/api/me", headers=auth_headers(expired_token)).status_code == 401
 
@@ -69,7 +70,7 @@ def test_missing_tampered_and_expired_jwt_rejected():
         "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
     }
     unknown_role_token = jwt.encode(
-        unknown_role_payload, settings.jwt_secret, algorithm=settings.jwt_algorithm
+        unknown_role_payload, settings.jwt_secret, algorithm=JWT_ALGORITHM
     )
     assert client.get("/api/me", headers=auth_headers(unknown_role_token)).status_code == 401
 

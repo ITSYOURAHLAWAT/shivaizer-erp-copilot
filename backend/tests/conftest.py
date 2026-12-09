@@ -12,6 +12,8 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
+os.environ.setdefault("JWT_SECRET", "test-only-ephemeral-secret-key-32bytes!")
+
 from app.config import settings
 from app.db import ensure_sqlite_dbs_initialized
 

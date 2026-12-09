@@ -18,11 +18,15 @@
 ## Option A: Docker Compose (MySQL 8.0 + FastAPI + React)
 
 1. Ensure Docker Desktop / Docker Engine is running.
-2. From the repository root, start all services:
+2. Create a `.env` file at the repository root (from `.env.example`) and set a strong 32+ character `JWT_SECRET`, for example:
+   ```bash
+   python -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(32))" > .env
+   ```
+3. From the repository root, start all services:
    ```bash
    docker compose up --build
    ```
-3. Access the application:
+4. Access the application:
    - Frontend UI: `http://localhost:5173`
    - Backend API / OpenAPI Docs: `http://localhost:8000/docs`
    - Health check: `http://localhost:8000/health`
@@ -32,12 +36,13 @@
 ## Option B: Local Zero-Docker Run (`DB_ENGINE=sqlite`)
 
 1. **Start Backend** (from `backend/`):
+   Generate/set a strong 32+ character `JWT_SECRET` in your shell (or `.env`) before starting Uvicorn:
    ```bash
    pip install -r requirements.txt
    # Windows PowerShell:
-   $env:DB_ENGINE="sqlite"; uvicorn app.main:app --reload --port 8000
+   $env:DB_ENGINE="sqlite"; $env:JWT_SECRET="replace-with-your-32-plus-char-secret"; uvicorn app.main:app --reload --port 8000
    # macOS/Linux:
-   DB_ENGINE=sqlite uvicorn app.main:app --reload --port 8000
+   DB_ENGINE=sqlite JWT_SECRET="replace-with-your-32-plus-char-secret" uvicorn app.main:app --reload --port 8000
    ```
    *(Note: If running `uvicorn` directly with SQLite without `pytest`, ensure SQLite DBs are seeded or run `pytest` first; `conftest.py` auto-seeds a temporary SQLite directory for tests.)*
 2. **Start Frontend** (from `frontend/`):

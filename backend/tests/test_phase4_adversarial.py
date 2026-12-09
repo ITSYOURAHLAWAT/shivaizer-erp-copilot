@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 import jwt
 import pytest
 
-from app.config import settings
+from app.auth import JWT_ALGORITHM
+from app.config import Settings, settings
 from app.db import control_db_conn
 from app.main import app
 from app.sql_validator import SQLValidationError, validate_and_rewrite_sql
@@ -59,7 +60,7 @@ def test_jwt_alg_none_and_signature_attacks_rejected():
     missing_tenant_token = jwt.encode(
         {"sub": "1", "user_id": 1, "email": "admin@acme.com", "role": "admin", "exp": exp},
         settings.jwt_secret,
-        algorithm=settings.jwt_algorithm,
+        algorithm=JWT_ALGORITHM,
     )
     assert client.get("/api/me", headers=auth_headers(missing_tenant_token)).status_code == 401
 
@@ -76,9 +77,32 @@ def test_jwt_alg_none_and_signature_attacks_rejected():
     bad_sub_token = jwt.encode(
         {"sub": "not-an-int", "tenant_id": "acme", "role": "admin", "exp": exp},
         settings.jwt_secret,
-        algorithm=settings.jwt_algorithm,
+        algorithm=JWT_ALGORITHM,
     )
     assert client.get("/api/me", headers=auth_headers(bad_sub_token)).status_code == 401
+
+
+def test_settings_requires_strong_jwt_secret_and_hs256_only(monkeypatch):
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)
+
+    with pytest.raises(ValueError, match="min 32 chars"):
+        Settings(_env_file=None, jwt_secret="")
+
+    with pytest.raises(ValueError, match="min 32 chars"):
+        Settings(_env_file=None, jwt_secret="short-secret-under-32-chars")
+
+    assert JWT_ALGORITHM == "HS256"
+    assert not hasattr(settings, "jwt_algorithm")
+
+    exp = int((datetime.now(timezone.utc) + timedelta(minutes=10)).timestamp())
+    hs512_token = jwt.encode(
+        {"sub": "1", "user_id": 1, "email": "admin@acme.com", "tenant_id": "acme", "role": "admin", "exp": exp},
+        settings.jwt_secret,
+        algorithm="HS512",
+    )
+    assert client.get("/api/me", headers=auth_headers(hs512_token)).status_code == 401
 
 
 @pytest.mark.parametrize(
