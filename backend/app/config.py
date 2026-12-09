@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     readonly_db_password: Optional[str] = None
     llm_provider: str = "mock"
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # security: static allowlist mapping tenant_id to isolated database name

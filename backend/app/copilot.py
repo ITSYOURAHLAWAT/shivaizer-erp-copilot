@@ -3,6 +3,7 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai_tools import execute_ai_tool
@@ -138,7 +139,28 @@ def query_copilot(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=block_reason)
 
     provider = get_llm_provider()
-    plan = provider.plan(question, user.role)
+    try:
+        plan = provider.plan(question, user.role)
+    except (
+        httpx.HTTPError,
+        json.JSONDecodeError,
+        KeyError,
+        IndexError,
+        TypeError,
+        ValidationError,
+        ValueError,
+    ) as exc:
+        _write_audit_log(
+            tenant_id=user.tenant_id,
+            user_id=user.user_id,
+            action="ai_blocked",
+            resource="copilot_llm",
+            details={"question": question, "reason": "llm_error", "error_type": type(exc).__name__, "status": "blocked"},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI planner unavailable",
+        ) from exc
 
     if plan.mode == "refuse":
         _write_audit_log(

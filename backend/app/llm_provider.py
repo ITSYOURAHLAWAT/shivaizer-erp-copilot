@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 import json
+import logging
 from typing import Literal, Optional
 
 import httpx
@@ -7,6 +8,9 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.rbac import ROLE_PERMISSIONS
+
+logger = logging.getLogger(__name__)
+_warned_missing_gemini_key = False
 
 
 class LLMPlan(BaseModel):
@@ -119,9 +123,9 @@ class MockLLMProvider(LLMProvider):
 class GeminiLLMProvider(LLMProvider):
     """Gemini API planner scoped strictly to the caller's allowed schema."""
 
-    def __init__(self, api_key: str, model: str = "gemini-2.0-flash") -> None:
+    def __init__(self, api_key: str, model: Optional[str] = None) -> None:
         self._api_key = api_key
-        self._model = model
+        self._model = model or settings.gemini_model
 
     def _build_system_prompt(self, role: str) -> str:
         allowed_schema = ROLE_PERMISSIONS.get(role, {})
@@ -147,14 +151,20 @@ class GeminiLLMProvider(LLMProvider):
     def plan(self, question: str, role: str) -> LLMPlan:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self._model}:generateContent?key={self._api_key}"
+            f"{self._model}:generateContent"
         )
         payload = {
             "system_instruction": {"parts": [{"text": self._build_system_prompt(role)}]},
             "contents": [{"role": "user", "parts": [{"text": question}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0},
         }
-        resp = httpx.post(url, json=payload, timeout=15.0)
+        # security: send API key in header rather than query string to avoid URL leakage
+        resp = httpx.post(
+            url,
+            headers={"x-goog-api-key": self._api_key},
+            json=payload,
+            timeout=15.0,
+        )
         resp.raise_for_status()
         data = resp.json()
         text = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -163,6 +173,11 @@ class GeminiLLMProvider(LLMProvider):
 
 
 def get_llm_provider() -> LLMProvider:
-    if settings.llm_provider == "gemini" and settings.gemini_api_key:
-        return GeminiLLMProvider(api_key=settings.gemini_api_key)
+    global _warned_missing_gemini_key
+    if settings.llm_provider == "gemini":
+        if settings.gemini_api_key:
+            return GeminiLLMProvider(api_key=settings.gemini_api_key, model=settings.gemini_model)
+        if not _warned_missing_gemini_key:
+            logger.warning("LLM_PROVIDER=gemini but GEMINI_API_KEY is empty; falling back to MockLLMProvider")
+            _warned_missing_gemini_key = True
     return MockLLMProvider()

@@ -355,3 +355,96 @@ def test_mysql_per_tenant_readonly_user_blocks_cross_tenant_and_writes():
                 cur.execute("INSERT INTO tenant_acme.vendors (name) VALUES ('unauthorized_insert')")
     finally:
         conn.close()
+
+
+def test_copilot_llm_provider_error_returns_502_and_audits(monkeypatch):
+    import httpx
+
+    admin_token = login("admin@acme.com")
+
+    class FailingProvider:
+        def plan(self, question: str, role: str) -> object:
+            raise httpx.ConnectTimeout("https://generativelanguage.googleapis.com/secret?key=AIzaLeakTest")
+
+    monkeypatch.setattr("app.copilot.get_llm_provider", lambda: FailingProvider())
+    c0 = _count_ai_blocked_logs()
+    resp = client.post(
+        "/api/ai/query",
+        headers=auth_headers(admin_token),
+        json={"question": "Show sales"},
+    )
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "AI planner unavailable"
+    assert "AIzaLeakTest" not in resp.text
+    assert _count_ai_blocked_logs() == c0 + 1
+
+    with control_db_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT action, details FROM audit_logs WHERE action = %s ORDER BY id DESC LIMIT 1",
+                ("ai_blocked",),
+            )
+            row = cur.fetchone()
+    assert row is not None
+    details = row["details"] or ""
+    assert "llm_error" in details
+    assert "AIzaLeakTest" not in details
+    assert "generativelanguage" not in details
+
+
+def test_gemini_provider_uses_header_and_fallback_warns_once(monkeypatch, caplog):
+    import logging
+    import httpx
+    from app import llm_provider
+
+    captured: dict = {}
+
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "mode": "tool",
+                                            "tool_name": "sales_summary",
+                                            "tool_args": {"limit": 5},
+                                            "sql": None,
+                                            "answer_template": "Returned {row_count} row(s).",
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers
+        return FakeResp()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = llm_provider.GeminiLLMProvider(api_key="test-gemini-secret-key")
+    plan = provider.plan("Show sales", "sales_manager")
+    assert plan.mode == "tool"
+    assert "test-gemini-secret-key" not in captured["url"]
+    assert "gemini-2.5-flash" in captured["url"]
+    assert captured["headers"] == {"x-goog-api-key": "test-gemini-secret-key"}
+
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(llm_provider, "_warned_missing_gemini_key", False)
+    with caplog.at_level(logging.WARNING, logger="app.llm_provider"):
+        p1 = llm_provider.get_llm_provider()
+        p2 = llm_provider.get_llm_provider()
+    assert isinstance(p1, llm_provider.MockLLMProvider)
+    assert isinstance(p2, llm_provider.MockLLMProvider)
+    assert len([r for r in caplog.records if "GEMINI_API_KEY" in r.message]) == 1
