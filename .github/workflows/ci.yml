@@ -100,3 +100,6 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Verify backend Dockerfile builds
+        run: docker build -t shivaizer-api-check ./backend
