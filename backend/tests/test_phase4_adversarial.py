@@ -120,6 +120,12 @@ def test_settings_requires_strong_jwt_secret_and_hs256_only(monkeypatch):
         ("SELECT DATABASE() FROM vendors", "admin"),
         ("SELECT VERSION() FROM vendors", "admin"),
         ("SELECT LOAD_FILE('/etc/passwd') FROM vendors", "admin"),
+        ("SELECT DATABASE() FROM products", "admin"),
+        ("SELECT USER() FROM products", "admin"),
+        ("SELECT CURRENT_USER() FROM products", "admin"),
+        ("SELECT VERSION() FROM products", "admin"),
+        ("SELECT NOW() FROM products", "admin"),
+        ("SELECT IF(1=1, unit_price, 0) FROM products", "admin"),
         ("SELECT cost_price AS price FROM products", "inventory_viewer"),
         ("SELECT id FROM vendors FOR UPDATE", "admin"),
     ],
@@ -127,6 +133,15 @@ def test_settings_requires_strong_jwt_secret_and_hs256_only(monkeypatch):
 def test_sql_validator_adversarial_bypasses_blocked(bad_sql: str, role: str):
     with pytest.raises(SQLValidationError):
         validate_and_rewrite_sql(bad_sql, role)
+
+
+def test_sql_validator_allows_safe_aggregate_and_date_format():
+    sql = (
+        "SELECT ROUND(COALESCE(SUM(total_amount), 0), 2), DATE_FORMAT(order_date, '%Y-%m') "
+        "FROM sales_orders GROUP BY DATE_FORMAT(order_date, '%Y-%m')"
+    )
+    rewritten = validate_and_rewrite_sql(sql, "sales_manager")
+    assert "LIMIT 50" in rewritten
 
 
 def test_copilot_poisoned_vendor_row_no_leakage():

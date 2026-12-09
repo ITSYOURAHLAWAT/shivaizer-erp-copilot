@@ -35,6 +35,58 @@ FORBIDDEN_NODES = (
     exp.Lock,
 )
 
+# security: strict positive allowlist of permitted MySQL AST nodes
+ALLOWED_AST_NODES = (
+    exp.Select,
+    exp.From,
+    exp.Column,
+    exp.Table,
+    exp.TableAlias,
+    exp.Identifier,
+    exp.Alias,
+    exp.Literal,
+    exp.Star,
+    exp.Where,
+    exp.Group,
+    exp.Order,
+    exp.Ordered,
+    exp.Having,
+    exp.Limit,
+    exp.Join,
+    exp.EQ,
+    exp.NEQ,
+    exp.GT,
+    exp.GTE,
+    exp.LT,
+    exp.LTE,
+    exp.And,
+    exp.Or,
+    exp.Not,
+    exp.In,
+    exp.Between,
+    exp.Like,
+    exp.ILike,
+    exp.Is,
+    exp.Null,
+    exp.Boolean,
+    exp.Paren,
+    exp.Add,
+    exp.Sub,
+    exp.Mul,
+    exp.Div,
+    exp.Neg,
+    exp.Distinct,
+    exp.Count,
+    exp.Sum,
+    exp.Avg,
+    exp.Min,
+    exp.Max,
+    exp.Coalesce,
+    exp.Round,
+    exp.TimeToStr,
+    exp.TsOrDsToTimestamp,
+)
+
 
 class SQLValidationError(ValueError):
     """Raised when generated or supplied SQL fails AST security validation."""
@@ -85,7 +137,7 @@ def validate_and_rewrite_sql(raw_sql: str, role: str) -> str:
     if _has_comments(raw_sql, tree):
         raise SQLValidationError("SQL comments are not allowed")
 
-    # security: reject dangerous AST structures (unions, subqueries, DML/DDL, CTEs, hex literals)
+    # security: enforce strict positive AST allowlist (blocks unions, subqueries, DML/DDL, CTEs, hex literals, and non-allowlisted functions)
     for node in tree.walk():
         if node is not tree and isinstance(node, exp.Select):
             raise SQLValidationError("Nested SELECT statements are not allowed")
@@ -93,10 +145,13 @@ def validate_and_rewrite_sql(raw_sql: str, role: str) -> str:
             raise SQLValidationError(f"Forbidden SQL construct: {type(node).__name__}")
         if isinstance(node, exp.Star) and not isinstance(node.parent, exp.Count):
             raise SQLValidationError("Wildcard '*' selection is not allowed")
-        if isinstance(node, exp.Func):
-            func_name = (node.sql_name() or "").upper()
+        if isinstance(node, exp.Anonymous):
+            func_name = (node.name or "").upper()
             if func_name not in SAFE_FUNCTIONS:
-                raise SQLValidationError(f"Function '{func_name}' is not allowed")
+                raise SQLValidationError(f"Disallowed SQL expression or function: {type(node).__name__}")
+            continue
+        if not isinstance(node, ALLOWED_AST_NODES):
+            raise SQLValidationError(f"Disallowed SQL expression or function: {type(node).__name__}")
 
     # security: validate all referenced tables against role permissions and forbid schema qualifiers
     tables = list(tree.find_all(exp.Table))
