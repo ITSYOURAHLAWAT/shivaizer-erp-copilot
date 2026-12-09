@@ -155,3 +155,15 @@ def test_rbac_inventory_viewer_and_column_stripping():
     for row in prods.json()["items"]:
         assert "unit_price" in row
         assert "cost_price" not in row
+
+
+def test_cors_preflight_allows_local_network_origin():
+    resp = client.options(
+        "/auth/login",
+        headers={
+            "Origin": "http://192.168.1.18:5173",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "http://192.168.1.18:5173"
