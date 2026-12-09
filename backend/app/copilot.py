@@ -3,7 +3,7 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.ai_tools import execute_ai_tool
 from app.auth import CurrentUser, get_current_user
@@ -161,6 +161,18 @@ def query_copilot(
         tool_or_sql = tool_name
         try:
             rows = execute_ai_tool(tool_name, user, plan.tool_args)
+        except ValidationError as exc:
+            _write_audit_log(
+                tenant_id=user.tenant_id,
+                user_id=user.user_id,
+                action="ai_blocked",
+                resource=tool_name or "copilot",
+                details={"question": question, "mode": "tool", "tool": tool_name, "status": "invalid_args"},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid AI tool arguments",
+            ) from exc
         except HTTPException as exc:
             _write_audit_log(
                 tenant_id=user.tenant_id,
@@ -170,6 +182,18 @@ def query_copilot(
                 details={"question": question, "mode": "tool", "tool": tool_name, "status": "forbidden", "detail": exc.detail},
             )
             raise
+        except Exception as exc:
+            _write_audit_log(
+                tenant_id=user.tenant_id,
+                user_id=user.user_id,
+                action="ai_blocked",
+                resource=tool_name or "copilot",
+                details={"question": question, "mode": "tool", "tool": tool_name, "status": "execution_error", "error": type(exc).__name__},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Query execution failed",
+            ) from exc
     elif plan.mode == "sql":
         raw_sql = plan.sql or ""
         try:
@@ -185,12 +209,26 @@ def query_copilot(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
 
         tool_or_sql = safe_sql
-        with tenant_db_conn(user.tenant_id, readonly=True) as conn:
-            with conn.cursor() as cur:
-                cur.execute(safe_sql)
-                rows = cur.fetchall()
+        try:
+            with tenant_db_conn(user.tenant_id, readonly=True) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(safe_sql)
+                    rows = cur.fetchall()
+        except Exception as exc:
+            _write_audit_log(
+                tenant_id=user.tenant_id,
+                user_id=user.user_id,
+                action="ai_blocked",
+                resource="copilot_sql",
+                details={"question": question, "mode": "sql", "raw_sql": safe_sql, "status": "execution_error", "error": type(exc).__name__},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Query execution failed",
+            ) from exc
 
-    answer = (plan.answer_template or "Returned {row_count} row(s).").format(row_count=len(rows))
+    template = plan.answer_template or "Returned {row_count} row(s)."
+    answer = template.replace("{row_count}", str(len(rows)))
     try:
         rows, answer = _sanitize_output(rows, answer, user.tenant_id, user.role)
     except HTTPException as exc:

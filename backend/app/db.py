@@ -269,6 +269,10 @@ def tenant_db_conn(
         autocommit=True,
     )
     try:
+        if readonly:
+            # security: cap read-only AI/query execution time at 3 seconds
+            with conn.cursor() as cur:
+                cur.execute("SET SESSION MAX_EXECUTION_TIME=3000")
         yield conn
     finally:
         conn.close()

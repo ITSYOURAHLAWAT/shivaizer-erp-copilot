@@ -1,7 +1,7 @@
 from typing import Callable, Optional
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.auth import CurrentUser
 from app.db import tenant_db_conn
@@ -130,4 +130,10 @@ def execute_ai_tool(tool_name: str, user: CurrentUser, tool_args: dict | None = 
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown AI tool: {tool_name}",
         )
-    return tool_fn(user, tool_args)
+    try:
+        return tool_fn(user, tool_args)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid AI tool arguments",
+        ) from exc

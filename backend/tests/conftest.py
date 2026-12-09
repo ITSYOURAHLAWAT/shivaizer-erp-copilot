@@ -13,29 +13,10 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 os.environ.setdefault("JWT_SECRET", "test-only-ephemeral-secret-key-32bytes!")
+os.environ.setdefault("DB_ENGINE", "sqlite")
 
 from app.config import settings
 from app.db import ensure_sqlite_dbs_initialized
-
-
-def _is_mysql_reachable() -> bool:
-    if os.getenv("DB_ENGINE") == "sqlite":
-        return False
-    try:
-        import pymysql
-
-        conn = pymysql.connect(
-            host=settings.mysql_host,
-            port=settings.mysql_port,
-            user="root",
-            password=settings.mysql_root_password,
-            database="control_db",
-            connect_timeout=1,
-        )
-        conn.close()
-        return True
-    except Exception:
-        return False
 
 
 def _seed_sqlite(sqlite_dir: str) -> None:
@@ -184,7 +165,9 @@ def _seed_sqlite(sqlite_dir: str) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def configure_test_database():
-    if _is_mysql_reachable():
+    db_engine = os.getenv("DB_ENGINE", "sqlite").lower()
+    if db_engine == "mysql":
+        settings.db_engine = "mysql"
         yield
         return
 

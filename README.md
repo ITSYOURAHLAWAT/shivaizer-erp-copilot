@@ -85,6 +85,12 @@ A single central matrix in `backend/app/rbac.py` (`ROLE_PERMISSIONS`) governs bo
 ### 5. Enterprise Compatibility & Deployment Assumptions
 - **Enterprise Stack Mapping**: The prototype's clean separation mirrors an enterprise deployment with an **Angular** SPA frontend, **Java Spring Boot** API gateway/service layer (replacing FastAPI + `PyJWT` + `sqlglot` with Spring Security + JSqlParser), and **per-client MySQL 8.0** databases.
 - **Deployment Modes**:
-  - **Primary (`DB_ENGINE=mysql`)**: Docker Compose (`docker-compose.yml`) orchestrating `mysql:8.0`, `api` (FastAPI), and `frontend` (Vite/React).
+  - **Primary (`DB_ENGINE=mysql`)**: Docker Compose (`docker-compose.yml`) orchestrating `mysql:8.0` (bound to `127.0.0.1:3306`), `api` (FastAPI), and `frontend` (Vite/React). `JWT_SECRET`, `MYSQL_ROOT_PASSWORD`, and `READONLY_DB_PASSWORD` have no Compose fallbacks and must be set in `.env`; seeded `schema.sql` / `seed_data.sql` / `.env.example` credentials are **demo-only**.
   - **Local / CI Fallback (`DB_ENGINE=sqlite`)**: Isolated per-database SQLite files (`control_db.sqlite`, `tenant_acme.sqlite`, `tenant_globex.sqlite`) with `?mode=ro` read-only enforcement.
 - **Development Note**: This prototype was developed with AI assistance.
+
+### Known Limitations
+- **No login rate limiting**: `/auth/login` does not throttle brute-force attempts or lock accounts after repeated failures.
+- **No token revocation**: Issued JWTs remain valid until `exp` (60 minutes by default); there is no server-side logout/blocklist store.
+- **SQLite is fallback only**: `DB_ENGINE=sqlite` is strictly for local evaluation and CI fallback; production deployments must use MySQL 8.0.
+- **Shared read-only DB user**: All tenants currently share one `erp_readonly` MySQL user scoped to `tenant_acme.*` and `tenant_globex.*` rather than distinct per-tenant DB users (`erp_readonly_acme`, `erp_readonly_globex`).

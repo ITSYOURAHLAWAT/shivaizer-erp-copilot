@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: rootpassword
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -prootpassword"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Load schema.sql and seed_data.sql into MySQL 8.0
+        run: |
+          sudo apt-get update && sudo apt-get install -y mysql-client
+          mysql -h 127.0.0.1 -P 3306 -u root -prootpassword < schema.sql
+          mysql -h 127.0.0.1 -P 3306 -u root -prootpassword < seed_data.sql
+
+      - name: Run pytest with DB_ENGINE=mysql
+        working-directory: backend
+        env:
+          DB_ENGINE: mysql
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: "3306"
+          MYSQL_ROOT_PASSWORD: rootpassword
+          READONLY_DB_USER: erp_readonly
+          READONLY_DB_PASSWORD: readonly_pass_123
+          JWT_SECRET: ci-mysql-test-secret-key-at-least-32-chars!
+          LLM_PROVIDER: mock
+        run: pytest -v
+
+  test-sqlite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Run pytest with DB_ENGINE=sqlite
+        working-directory: backend
+        env:
+          DB_ENGINE: sqlite
+          JWT_SECRET: ci-sqlite-test-secret-key-at-least-32-chars!
+          LLM_PROVIDER: mock
+        run: pytest -v
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build

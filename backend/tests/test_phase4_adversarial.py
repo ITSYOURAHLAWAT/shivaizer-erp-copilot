@@ -127,6 +127,11 @@ def test_settings_requires_strong_jwt_secret_and_hs256_only(monkeypatch):
         ("SELECT NOW() FROM products", "admin"),
         ("SELECT IF(1=1, unit_price, 0) FROM products", "admin"),
         ("SELECT cost_price AS price FROM products", "inventory_viewer"),
+        ("SELECT MIN(id) AS cost_price FROM products GROUP BY cost_price", "inventory_viewer"),
+        ("SELECT MIN(id) AS cost_price FROM products GROUP BY cost_price HAVING cost_price > 50", "inventory_viewer"),
+        ("SELECT MIN(id) AS cost_price FROM products GROUP BY cost_price", "sales_manager"),
+        ("SELECT MIN(id) AS cost_price FROM products GROUP BY cost_price HAVING cost_price > 50", "sales_manager"),
+        ("SELECT MIN(id) AS vendors FROM products", "admin"),
         ("SELECT id FROM vendors FOR UPDATE", "admin"),
     ],
 )
@@ -222,3 +227,87 @@ def test_every_blocked_ai_attempt_writes_audit_log():
     )
     assert r3.status_code == 403
     assert _count_ai_blocked_logs() == c2 + 1
+
+
+def test_copilot_tool_validation_error_and_sql_execution_error_audited(monkeypatch):
+    from app.llm_provider import LLMPlan
+
+    admin_token = login("admin@acme.com")
+
+    class BadArgsProvider:
+        def plan(self, question: str, role: str) -> LLMPlan:
+            return LLMPlan(
+                mode="tool",
+                tool_name="sales_summary",
+                tool_args={"limit": 9999},
+                answer_template="Rows: {row_count}",
+            )
+
+    monkeypatch.setattr("app.copilot.get_llm_provider", lambda: BadArgsProvider())
+    c0 = _count_ai_blocked_logs()
+    r_bad_args = client.post(
+        "/api/ai/query",
+        headers=auth_headers(admin_token),
+        json={"question": "Show sales"},
+    )
+    assert r_bad_args.status_code == 400
+    assert r_bad_args.json()["detail"] == "Invalid AI tool arguments"
+    assert _count_ai_blocked_logs() == c0 + 1
+
+    class BadSqlExecProvider:
+        def plan(self, question: str, role: str) -> LLMPlan:
+            return LLMPlan(
+                mode="sql",
+                sql="SELECT id FROM products WHERE nonexistent_col = 1",
+                answer_template="Rows: {row_count}",
+            )
+
+    # Bypass validator column check via unknown-at-runtime DB failure on valid column alias/runtime error
+    class RuntimeDbErrorProvider:
+        def plan(self, question: str, role: str) -> LLMPlan:
+            return LLMPlan(
+                mode="sql",
+                sql="SELECT id FROM products",
+                answer_template="Rows: {row_count}",
+            )
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated database failure with secret details")
+
+    monkeypatch.setattr("app.copilot.get_llm_provider", lambda: RuntimeDbErrorProvider())
+    monkeypatch.setattr("app.copilot.tenant_db_conn", _boom)
+    c1 = _count_ai_blocked_logs()
+    r_db_err = client.post(
+        "/api/ai/query",
+        headers=auth_headers(admin_token),
+        json={"question": "Show products"},
+    )
+    assert r_db_err.status_code == 400
+    assert r_db_err.json()["detail"] == "Query execution failed"
+    assert "secret details" not in r_db_err.text
+    assert _count_ai_blocked_logs() == c1 + 1
+
+
+def test_copilot_answer_template_safe_replace(monkeypatch):
+    from app.llm_provider import LLMPlan
+
+    admin_token = login("admin@acme.com")
+
+    class FormatBraceProvider:
+        def plan(self, question: str, role: str) -> LLMPlan:
+            return LLMPlan(
+                mode="tool",
+                tool_name="sales_summary",
+                tool_args={"limit": 5},
+                answer_template="Found {row_count} row(s) with literal {user.email} brace",
+            )
+
+    monkeypatch.setattr("app.copilot.get_llm_provider", lambda: FormatBraceProvider())
+    resp = client.post(
+        "/api/ai/query",
+        headers=auth_headers(admin_token),
+        json={"question": "Show sales"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert "{user.email}" in resp.json()["answer"]
+    assert str(resp.json()["row_count"]) in resp.json()["answer"]

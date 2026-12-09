@@ -5,6 +5,13 @@ from app.rbac import ROLE_PERMISSIONS, get_allowed_columns, has_table_access
 
 MAX_LIMIT = 50
 
+# security: precompute all schema table and column names to block alias shadowing
+ALL_SCHEMA_IDENTIFIERS: set[str] = set()
+for _role_tables in ROLE_PERMISSIONS.values():
+    for _table_name, _cols in _role_tables.items():
+        ALL_SCHEMA_IDENTIFIERS.add(_table_name.lower())
+        ALL_SCHEMA_IDENTIFIERS.update(c.lower() for c in _cols)
+
 SAFE_FUNCTIONS = {
     "SUM",
     "COUNT",
@@ -169,11 +176,15 @@ def validate_and_rewrite_sql(raw_sql: str, role: str) -> str:
         alias_map[alias] = table_name
         alias_map[table_name] = table_name
 
-    select_aliases = {
-        expr.alias
-        for expr in tree.expressions
-        if isinstance(expr, exp.Alias) and expr.alias
-    }
+    select_aliases: set[str] = set()
+    for expr in tree.expressions:
+        if isinstance(expr, exp.Alias) and expr.alias:
+            # security: reject aliases that shadow any schema table or column name
+            if expr.alias.lower() in ALL_SCHEMA_IDENTIFIERS:
+                raise SQLValidationError(
+                    f"SELECT alias '{expr.alias}' cannot match a schema table or column name"
+                )
+            select_aliases.add(expr.alias)
 
     # security: validate every column against allowed columns for the user's role
     for col in tree.find_all(exp.Column):
