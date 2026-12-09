@@ -42,7 +42,7 @@ A multi-tenant, RBAC-enforced ERP AI Copilot prototype built with **FastAPI**, *
 
 ### 1. Identity & Tenant Propagation
 - **Signed JWT Claims**: `/auth/login` issues an `HS256` JWT containing `sub`, `user_id`, `email`, `tenant_id`, `role`, `full_name`, `iat`, and `exp`.
-- **Strict Verification (`backend/app/auth.py`)**: `get_current_user` enforces `algorithms=[settings.jwt_algorithm]` (`HS256` only, rejecting `alg: "none"`), validates the signature and expiration, requires `sub`, `tenant_id`, `role`, and `exp`, and validates `tenant_id` against `settings.tenant_db_map` and `role` against `ROLE_PERMISSIONS`.
+- **Strict Verification (`backend/app/auth.py`)**: `get_current_user` enforces `algorithms=[JWT_ALGORITHM]` (hardcoded `JWT_ALGORITHM = "HS256"` only, rejecting `alg: "none"`), validates the signature and expiration, requires `sub`, `tenant_id`, `role`, and `exp`, and validates `tenant_id` against `settings.tenant_db_map` and `role` against `ROLE_PERMISSIONS`.
 - **Zero Trust for Client Inputs**: `tenant_id` and `role` are resolved **exclusively** from the verified JWT. Client-supplied `tenant_id` or `role` in query parameters, custom headers (e.g., `X-Tenant-ID`), or JSON request bodies (`AIQueryRequest` uses `extra="ignore"`) are ignored.
 - **Per-Request DB Binding (`backend/app/db.py`)**: `tenant_db_conn(user.tenant_id, readonly=...)` binds each request directly to `tenant_acme` or `tenant_globex` (or `tenant_{tenant_id}.sqlite` in SQLite fallback mode).
 
