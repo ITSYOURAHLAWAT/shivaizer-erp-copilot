@@ -9,7 +9,8 @@ class Settings(BaseSettings):
     sqlite_dir: str = "./.local_dbs"
     mysql_host: str = "127.0.0.1"
     mysql_port: int = 3306
-    mysql_root_password: Optional[str] = None
+    control_db_user: str = "erp_control"
+    control_db_password: Optional[str] = None
     jwt_secret: str
     jwt_expire_minutes: int = 60
     readonly_db_user_prefix: str = "erp_ro_"
@@ -35,8 +36,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_mysql_credentials(self) -> "Settings":
         if self.db_engine.lower() == "mysql":
-            if not self.mysql_root_password or not self.mysql_root_password.strip():
-                raise ValueError("MYSQL_ROOT_PASSWORD must be set when DB_ENGINE=mysql")
+            if not self.control_db_password or not self.control_db_password.strip():
+                raise ValueError("CONTROL_DB_PASSWORD must be set when DB_ENGINE=mysql")
             if not self.readonly_db_password or not self.readonly_db_password.strip():
                 raise ValueError("READONLY_DB_PASSWORD must be set when DB_ENGINE=mysql")
         return self

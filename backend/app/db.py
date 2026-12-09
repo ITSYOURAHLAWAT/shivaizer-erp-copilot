@@ -223,11 +223,12 @@ def control_db_conn() -> Generator[Any, None, None]:
             conn.close()
         return
 
+    # security: connect to control_db using least-privilege erp_control user (never root)
     conn = pymysql.connect(
         host=settings.mysql_host,
         port=settings.mysql_port,
-        user="root",
-        password=settings.mysql_root_password,
+        user=settings.control_db_user,
+        password=settings.control_db_password or "",
         database="control_db",
         cursorclass=DictCursor,
         autocommit=False,

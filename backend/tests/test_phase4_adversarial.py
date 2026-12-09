@@ -315,9 +315,9 @@ def test_copilot_answer_template_safe_replace(monkeypatch):
 
 
 def test_settings_mysql_requires_db_passwords(monkeypatch):
-    monkeypatch.delenv("MYSQL_ROOT_PASSWORD", raising=False)
+    monkeypatch.delenv("CONTROL_DB_PASSWORD", raising=False)
     monkeypatch.delenv("READONLY_DB_PASSWORD", raising=False)
-    with pytest.raises(ValueError, match="MYSQL_ROOT_PASSWORD"):
+    with pytest.raises(ValueError, match="CONTROL_DB_PASSWORD"):
         Settings(
             _env_file=None,
             db_engine="mysql",
@@ -328,7 +328,7 @@ def test_settings_mysql_requires_db_passwords(monkeypatch):
             _env_file=None,
             db_engine="mysql",
             jwt_secret="test-only-ephemeral-secret-key-32bytes!",
-            mysql_root_password="demo_root_password",
+            control_db_password="demo_control_password",
         )
 
 
@@ -448,3 +448,67 @@ def test_gemini_provider_uses_header_and_fallback_warns_once(monkeypatch, caplog
     assert isinstance(p1, llm_provider.MockLLMProvider)
     assert isinstance(p2, llm_provider.MockLLMProvider)
     assert len([r for r in caplog.records if "GEMINI_API_KEY" in r.message]) == 1
+
+
+@pytest.mark.skipif(
+    os.getenv("DB_ENGINE", "sqlite").lower() != "mysql",
+    reason="MySQL-only erp_control least-privilege test",
+)
+def test_mysql_erp_control_least_privilege():
+    import pymysql
+
+    conn = pymysql.connect(
+        host=settings.mysql_host,
+        port=settings.mysql_port,
+        user=settings.control_db_user,
+        password=settings.control_db_password,
+        database="control_db",
+        autocommit=True,
+    )
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(pymysql.MySQLError):
+                cur.execute("SELECT id, name FROM tenant_acme.vendors")
+            with pytest.raises(pymysql.MySQLError):
+                cur.execute(
+                    "INSERT INTO control_db.users (tenant_id, email, password_hash, role, full_name) "
+                    "VALUES ('acme', 'rogue@acme.com', 'hash', 'admin', 'Rogue')"
+                )
+            with pytest.raises(pymysql.MySQLError):
+                cur.execute("DROP TABLE control_db.audit_logs")
+            cur.execute(
+                "INSERT INTO control_db.audit_logs (tenant_id, user_id, action, resource) "
+                "VALUES ('acme', 1, 'priv_check', 'erp_control_test')"
+            )
+    finally:
+        conn.close()
+
+
+def test_audit_log_redacts_secrets_and_truncates():
+    from app.copilot import _redact
+
+    assert "Hunter2supersecret" not in _redact("Show sales password=Hunter2supersecret")
+    assert "[REDACTED]" in _redact("Show sales password=Hunter2supersecret")
+    long_tok = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+    assert long_tok not in _redact(f"Use {long_tok} please")
+    assert "[REDACTED]" in _redact(f"Use {long_tok} please")
+    assert len(_redact("a " * 200)) <= 200
+
+    sales_token = login("sales@acme.com")
+    resp = client.post(
+        "/api/ai/query",
+        headers=auth_headers(sales_token),
+        json={"question": "Show sales password=Hunter2supersecret"},
+    )
+    assert resp.status_code == 200, resp.text
+    with control_db_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT details FROM audit_logs WHERE action = %s ORDER BY id DESC LIMIT 1",
+                ("ai_query",),
+            )
+            row = cur.fetchone()
+    assert row is not None
+    details = row["details"] or ""
+    assert "Hunter2supersecret" not in details
+    assert "[REDACTED]" in details

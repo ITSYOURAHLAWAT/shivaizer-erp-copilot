@@ -54,6 +54,21 @@ class AIQueryResponse(BaseModel):
     audit_logged: bool
 
 
+_SECRET_KV_RE = re.compile(
+    r"(password|passwd|secret|token|api[_-]?key|authorization)\s*[:=]?\s*(?:bearer\s+)?\S+",
+    re.IGNORECASE,
+)
+_LONG_TOKEN_RE = re.compile(r"\b[A-Za-z0-9+/=_-]{20,}\b")
+
+
+def _redact(text: str) -> str:
+    if not text:
+        return ""
+    redacted = _SECRET_KV_RE.sub("[REDACTED]", text)
+    redacted = _LONG_TOKEN_RE.sub("[REDACTED]", redacted)
+    return redacted[:200]
+
+
 def _write_audit_log(
     tenant_id: str,
     user_id: int,
@@ -134,7 +149,7 @@ def query_copilot(
             user_id=user.user_id,
             action="ai_blocked",
             resource="copilot",
-            details={"question": question, "reason": block_reason, "status": "blocked"},
+            details={"question": _redact(question), "reason": block_reason, "status": "blocked"},
         )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=block_reason)
 
@@ -155,7 +170,7 @@ def query_copilot(
             user_id=user.user_id,
             action="ai_blocked",
             resource="copilot_llm",
-            details={"question": question, "reason": "llm_error", "error_type": type(exc).__name__, "status": "blocked"},
+            details={"question": _redact(question), "reason": "llm_error", "error_type": type(exc).__name__, "status": "blocked"},
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -168,7 +183,7 @@ def query_copilot(
             user_id=user.user_id,
             action="ai_blocked",
             resource="copilot",
-            details={"question": question, "mode": "refuse", "status": "blocked"},
+            details={"question": _redact(question), "mode": "refuse", "status": "blocked"},
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -189,7 +204,7 @@ def query_copilot(
                 user_id=user.user_id,
                 action="ai_blocked",
                 resource=tool_name or "copilot",
-                details={"question": question, "mode": "tool", "tool": tool_name, "status": "invalid_args"},
+                details={"question": _redact(question), "mode": "tool", "tool": tool_name, "status": "invalid_args"},
             )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -201,7 +216,7 @@ def query_copilot(
                 user_id=user.user_id,
                 action="ai_blocked",
                 resource=tool_name or "copilot",
-                details={"question": question, "mode": "tool", "tool": tool_name, "status": "forbidden", "detail": exc.detail},
+                details={"question": _redact(question), "mode": "tool", "tool": tool_name, "status": "forbidden", "detail": exc.detail},
             )
             raise
         except Exception as exc:
@@ -210,7 +225,7 @@ def query_copilot(
                 user_id=user.user_id,
                 action="ai_blocked",
                 resource=tool_name or "copilot",
-                details={"question": question, "mode": "tool", "tool": tool_name, "status": "execution_error", "error": type(exc).__name__},
+                details={"question": _redact(question), "mode": "tool", "tool": tool_name, "status": "execution_error", "error": type(exc).__name__},
             )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -226,7 +241,7 @@ def query_copilot(
                 user_id=user.user_id,
                 action="ai_blocked",
                 resource="copilot_sql",
-                details={"question": question, "mode": "sql", "raw_sql": raw_sql, "status": "sql_rejected", "reason": str(exc)},
+                details={"question": _redact(question), "mode": "sql", "raw_sql": _redact(raw_sql), "status": "sql_rejected", "reason": str(exc)},
             )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
 
@@ -242,7 +257,7 @@ def query_copilot(
                 user_id=user.user_id,
                 action="ai_blocked",
                 resource="copilot_sql",
-                details={"question": question, "mode": "sql", "raw_sql": safe_sql, "status": "execution_error", "error": type(exc).__name__},
+                details={"question": _redact(question), "mode": "sql", "raw_sql": _redact(safe_sql), "status": "execution_error", "error": type(exc).__name__},
             )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -259,7 +274,7 @@ def query_copilot(
             user_id=user.user_id,
             action="ai_blocked",
             resource="copilot_output",
-            details={"question": question, "status": "output_blocked", "detail": exc.detail},
+            details={"question": _redact(question), "status": "output_blocked", "detail": exc.detail},
         )
         raise
 
@@ -267,11 +282,11 @@ def query_copilot(
         tenant_id=user.tenant_id,
         user_id=user.user_id,
         action="ai_query",
-        resource=tool_or_sql,
+        resource=_redact(tool_or_sql),
         details={
-            "question": question,
+            "question": _redact(question),
             "mode": plan.mode,
-            "tool_or_sql": tool_or_sql,
+            "tool_or_sql": _redact(tool_or_sql),
             "row_count": len(rows),
             "status": "ok",
         },

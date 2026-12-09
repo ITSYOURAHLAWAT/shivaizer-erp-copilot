@@ -85,7 +85,7 @@ A single central matrix in `backend/app/rbac.py` (`ROLE_PERMISSIONS`) governs bo
 ### 5. Enterprise Compatibility & Deployment Assumptions
 - **Enterprise Stack Mapping**: The prototype's clean separation mirrors an enterprise deployment with an **Angular** SPA frontend, **Java Spring Boot** API gateway/service layer (replacing FastAPI + `PyJWT` + `sqlglot` with Spring Security + JSqlParser), and **per-client MySQL 8.0** databases.
 - **Deployment Modes**:
-  - **Primary (`DB_ENGINE=mysql`)**: Docker Compose (`docker-compose.yml`) orchestrating `mysql:8.0` (bound to `127.0.0.1:3306`), `api` (FastAPI), and `frontend` (Vite/React). `JWT_SECRET`, `MYSQL_ROOT_PASSWORD`, and `READONLY_DB_PASSWORD` have no Compose fallbacks and must be set in `.env`; seeded `schema.sql` / `seed_data.sql` / `.env.example` credentials are **demo-only**.
+  - **Primary (`DB_ENGINE=mysql`)**: Docker Compose (`docker-compose.yml`) orchestrating `mysql:8.0` (bound to `127.0.0.1:3306`), `api` (FastAPI), and `frontend` (Vite/React). The API connects only via least-privilege users (`erp_control` for `control_db` and `erp_ro_acme`/`erp_ro_globex` for tenant DBs) and never uses `root` at runtime. `JWT_SECRET`, `MYSQL_ROOT_PASSWORD` (MySQL container only), `CONTROL_DB_PASSWORD`, and `READONLY_DB_PASSWORD` have no Compose fallbacks and must be set in `.env`; seeded `schema.sql` / `seed_data.sql` / `.env.example` credentials are **demo-only**.
   - **Local / CI Fallback (`DB_ENGINE=sqlite`)**: Isolated per-database SQLite files (`control_db.sqlite`, `tenant_acme.sqlite`, `tenant_globex.sqlite`) with `?mode=ro` read-only enforcement.
 - **Development Note**: This prototype was developed with AI assistance.
 
@@ -94,7 +94,8 @@ A single central matrix in `backend/app/rbac.py` (`ROLE_PERMISSIONS`) governs bo
 - **Regex guardrails are secondary**: Input/output regex guardrails are a secondary defense-in-depth layer only; primary enforcement relies on JWT isolation, RBAC, parameterized tools, AST validation, and per-tenant DB permissions.
 - **Stateless JWT role & revocation**: Roles come from the JWT (`exp` 60 min) with no server-side revocation blocklist, so role changes or revocations apply only after token expiry.
 - **No login rate limiting**: `/auth/login` does not throttle brute-force attempts or lock accounts after repeated failures.
-- **Control DB uses `root`**: `control_db_conn` connects as `root` in this prototype; tenant connections (`tenant_db_conn`) never use `root`.
+- **Least-privilege `erp_control` user**: `control_db_conn` uses `erp_control` (`SELECT` on `tenants`/`users`, `SELECT`/`INSERT` on `audit_logs`); `root` is never used by the API runtime.
 - **Shared demo password for read-only users**: `erp_ro_acme` and `erp_ro_globex` provide DB-level cross-tenant isolation for AI queries, though both share one demo `READONLY_DB_PASSWORD` in this prototype.
+- **Demo DB passwords in schema.sql**: Demo DB passwords are committed in `schema.sql` for reproducible setup; production must create DB users from deployment secrets.
 - **Single-`SELECT` analytics only**: The SQL AST validator permits single-statement read-only `SELECT` analytics only (no CTEs, subqueries, `UNION`, or writes).
 - **SQLite is fallback only**: `DB_ENGINE=sqlite` is strictly for local evaluation and CI fallback; production deployments must use MySQL 8.0.

@@ -21,7 +21,8 @@ services:
     environment:
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set in .env}
+      CONTROL_DB_USER: ${CONTROL_DB_USER:-erp_control}
+      CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?CONTROL_DB_PASSWORD must be set in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       READONLY_DB_USER_PREFIX: ${READONLY_DB_USER_PREFIX:-erp_ro_}
       READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:?READONLY_DB_PASSWORD must be set in .env}

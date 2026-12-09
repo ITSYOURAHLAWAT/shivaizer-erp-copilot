@@ -56,7 +56,8 @@ jobs:
           DB_ENGINE: mysql
           MYSQL_HOST: 127.0.0.1
           MYSQL_PORT: "3306"
-          MYSQL_ROOT_PASSWORD: rootpassword
+          CONTROL_DB_USER: erp_control
+          CONTROL_DB_PASSWORD: control_pass_123
           READONLY_DB_USER_PREFIX: erp_ro_
           READONLY_DB_PASSWORD: readonly_pass_123
           JWT_SECRET: ci-mysql-test-secret-key-at-least-32-chars!

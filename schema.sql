@@ -216,6 +216,13 @@ CREATE TABLE IF NOT EXISTS purchase_items (
     INDEX idx_pi_order (purchase_order_id)
 );
 
+-- security: least-privilege control_db user for auth and audit logging only
+-- demo credential, change in deployment
+CREATE USER IF NOT EXISTS 'erp_control'@'%' IDENTIFIED BY 'control_pass_123';
+GRANT SELECT ON control_db.tenants TO 'erp_control'@'%';
+GRANT SELECT ON control_db.users TO 'erp_control'@'%';
+GRANT SELECT, INSERT ON control_db.audit_logs TO 'erp_control'@'%';
+
 -- security: per-tenant read-only MySQL users so the DB itself blocks cross-tenant reads for AI queries
 -- demo credential, must match .env
 CREATE USER IF NOT EXISTS 'erp_ro_acme'@'%' IDENTIFIED BY 'readonly_pass_123';
