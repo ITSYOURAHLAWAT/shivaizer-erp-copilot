@@ -244,7 +244,7 @@ def control_db_conn() -> Generator[Any, None, None]:
 
 @contextmanager
 def tenant_db_conn(
-    tenant_id: str, readonly: bool = False
+    tenant_id: str, readonly: bool = True
 ) -> Generator[Any, None, None]:
     db_name = resolve_tenant_db(tenant_id)
 
@@ -256,9 +256,9 @@ def tenant_db_conn(
             conn.close()
         return
 
-    user = settings.readonly_db_user if readonly else "root"
-    password = settings.readonly_db_password if readonly else settings.mysql_root_password
-    # security: connection is bound directly to the JWT-verified tenant database
+    # security: per-tenant read-only MySQL user bound strictly to the JWT-verified tenant
+    user = f"{settings.readonly_db_user_prefix}{tenant_id}"
+    password = settings.readonly_db_password or ""
     conn = pymysql.connect(
         host=settings.mysql_host,
         port=settings.mysql_port,
@@ -269,10 +269,9 @@ def tenant_db_conn(
         autocommit=True,
     )
     try:
-        if readonly:
-            # security: cap read-only AI/query execution time at 3 seconds
-            with conn.cursor() as cur:
-                cur.execute("SET SESSION MAX_EXECUTION_TIME=3000")
+        # security: cap read-only AI/query execution time at 3 seconds
+        with conn.cursor() as cur:
+            cur.execute("SET SESSION MAX_EXECUTION_TIME=3000")
         yield conn
     finally:
         conn.close()

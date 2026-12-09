@@ -216,8 +216,10 @@ CREATE TABLE IF NOT EXISTS purchase_items (
     INDEX idx_pi_order (purchase_order_id)
 );
 
--- security: read-only MySQL user for AI queries scoped strictly to tenant DBs
-CREATE USER IF NOT EXISTS 'erp_readonly'@'%' IDENTIFIED BY 'readonly_pass_123';
-GRANT SELECT ON tenant_acme.* TO 'erp_readonly'@'%';
-GRANT SELECT ON tenant_globex.* TO 'erp_readonly'@'%';
+-- security: per-tenant read-only MySQL users so the DB itself blocks cross-tenant reads for AI queries
+-- demo credential, must match .env
+CREATE USER IF NOT EXISTS 'erp_ro_acme'@'%' IDENTIFIED BY 'readonly_pass_123';
+GRANT SELECT ON tenant_acme.* TO 'erp_ro_acme'@'%';
+CREATE USER IF NOT EXISTS 'erp_ro_globex'@'%' IDENTIFIED BY 'readonly_pass_123';
+GRANT SELECT ON tenant_globex.* TO 'erp_ro_globex'@'%';
 FLUSH PRIVILEGES;

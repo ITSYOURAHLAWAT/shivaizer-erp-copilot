@@ -16,7 +16,7 @@ These rules are immutable for all agent sessions in this repository.
 - JWT claims must include `sub`, `tenant_id`, and `role`.
 - Resolve `tenant_id` **ONLY** from verified JWT claims—never from request body, query parameters, custom headers (e.g., `X-Tenant-ID`), or LLM output.
 - Each request gets a DB connection bound directly to the JWT's tenant database (`tenant_{tenant_id}`).
-- AI read queries must use the read-only MySQL user (`erp_readonly`), which has `SELECT`-only privileges on tenant databases.
+- AI read queries must use per-tenant read-only MySQL users (`erp_ro_acme`, `erp_ro_globex`), which have `SELECT`-only privileges scoped strictly to their own tenant database so the DB itself blocks cross-tenant reads.
 
 ## RBAC
 - Exactly 4 roles: `admin`, `sales_manager`, `purchase_manager`, `inventory_viewer`.

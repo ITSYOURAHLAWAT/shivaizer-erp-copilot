@@ -27,8 +27,8 @@ A multi-tenant, RBAC-enforced ERP AI Copilot prototype built with **FastAPI**, *
             v                                         v
 +-----------------------+       +-----------------------------------+
 | control_db            |       | Isolated Tenant Databases         |
-| - tenants             |       | - tenant_acme  (erp_readonly)     |
-| - users               |       | - tenant_globex (erp_readonly)    |
+| - tenants             |       | - tenant_acme  (erp_ro_acme)      |
+| - users               |       | - tenant_globex (erp_ro_globex)   |
 | - audit_logs          |       | Tables: vendors, products,        |
 +-----------------------+       | inventory, sales_orders,          |
                                 | sales_items, purchase_orders,     |
@@ -71,7 +71,7 @@ A single central matrix in `backend/app/rbac.py` (`ROLE_PERMISSIONS`) governs bo
     - No schema/catalog qualifiers (`tenant_globex.vendors`, `control_db.users` rejected).
     - Every referenced table and column validated against `ROLE_PERMISSIONS[role]`.
     - Forced `LIMIT 50` cap (added if missing, clamped if `> 50`, non-positive rejected).
-- **Read-Only DB User**: AI read queries execute with `readonly=True`, using `erp_readonly` (`SELECT`-only grants on `tenant_acme.*` and `tenant_globex.*` in MySQL, or `?mode=ro` URI mode in SQLite).
+- **Per-Tenant Read-Only DB Users**: Tenant queries (including AI read queries) never connect as `root` and instead use per-tenant MySQL users (`erp_ro_acme` and `erp_ro_globex`) granted `SELECT` exclusively on their own database (`tenant_acme.*` or `tenant_globex.*`), so the database itself blocks cross-tenant reads (or `?mode=ro` URI mode in SQLite).
 
 ### 4. Prompt-Injection & Data-Leakage Safeguards
 - **Structural Tenant Isolation**: A single request's DB connection is bound to the caller's tenant database; cross-tenant rows are physically unreachable from that connection.

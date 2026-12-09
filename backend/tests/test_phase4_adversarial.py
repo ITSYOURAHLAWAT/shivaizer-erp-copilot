@@ -1,6 +1,7 @@
 import base64
 from datetime import datetime, timedelta, timezone
 import json
+import os
 
 from fastapi.testclient import TestClient
 import jwt
@@ -311,3 +312,46 @@ def test_copilot_answer_template_safe_replace(monkeypatch):
     assert resp.status_code == 200, resp.text
     assert "{user.email}" in resp.json()["answer"]
     assert str(resp.json()["row_count"]) in resp.json()["answer"]
+
+
+def test_settings_mysql_requires_db_passwords(monkeypatch):
+    monkeypatch.delenv("MYSQL_ROOT_PASSWORD", raising=False)
+    monkeypatch.delenv("READONLY_DB_PASSWORD", raising=False)
+    with pytest.raises(ValueError, match="MYSQL_ROOT_PASSWORD"):
+        Settings(
+            _env_file=None,
+            db_engine="mysql",
+            jwt_secret="test-only-ephemeral-secret-key-32bytes!",
+        )
+    with pytest.raises(ValueError, match="READONLY_DB_PASSWORD"):
+        Settings(
+            _env_file=None,
+            db_engine="mysql",
+            jwt_secret="test-only-ephemeral-secret-key-32bytes!",
+            mysql_root_password="demo_root_password",
+        )
+
+
+@pytest.mark.skipif(
+    os.getenv("DB_ENGINE", "sqlite").lower() != "mysql",
+    reason="MySQL-only per-tenant read-only DB isolation test",
+)
+def test_mysql_per_tenant_readonly_user_blocks_cross_tenant_and_writes():
+    import pymysql
+
+    conn = pymysql.connect(
+        host=settings.mysql_host,
+        port=settings.mysql_port,
+        user=f"{settings.readonly_db_user_prefix}acme",
+        password=settings.readonly_db_password,
+        database="tenant_acme",
+        autocommit=True,
+    )
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(pymysql.MySQLError):
+                cur.execute("SELECT id, name FROM tenant_globex.vendors")
+            with pytest.raises(pymysql.MySQLError):
+                cur.execute("INSERT INTO tenant_acme.vendors (name) VALUES ('unauthorized_insert')")
+    finally:
+        conn.close()
